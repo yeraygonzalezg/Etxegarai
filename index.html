@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="eu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Eskola Egutegi Interaktiboa - Ikasketen Burutza</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0; padding: 20px; background-color: #f1f5f9; color: #334155;
+        }
+        .container { max-width: 1200px; margin: 0 auto; }
+        
+        /* Cabecera adaptada para incluir el logotipo */
+        header { 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center; 
+            margin-bottom: 20px; 
+            background: #ffffff;
+            padding: 15px 25px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgb(0 0 0 / 0.05);
+        }
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 20px; /* Espacio entre el logo y los textos */
+        }
+        .logo-eskola {
+            height: 60px; /* Tamaño ideal alineado con el texto */
+            width: auto;
+            object-fit: contain;
+        }
+        .header-title h1 { color: #1e293b; font-size: 22px; margin: 0 0 5px 0; }
+        .header-title p { color: #64748b; margin: 0; font-size: 14px; }
+        
+        .selector-ano {
+            padding: 8px 12px;
+            font-size: 15px;
+            font-weight: 600;
+            border: 2px solid #0284c7;
+            border-radius: 6px;
+            color: #0284c7;
+            background-color: #ffffff;
+            cursor: pointer;
+            outline: none;
+        }
+        
+        #calendar {
+            background: #ffffff; padding: 20px; border-radius: 8px;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+        }
+
+        .fc-multimonth-title {
+            font-weight: 700;
+            color: #1e293b;
+            font-size: 18px;
+            text-align: center;
+            padding: 10px 0;
+            text-transform: capitalize !important;
+        }
+
+        /* Ventana Modal (Pop-up) */
+        .modal {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(15, 23, 42, 0.6); z-index: 1000;
+        }
+        .modal-content {
+            background: #ffffff; margin: 15% auto; padding: 25px; border-radius: 8px;
+            max-width: 500px; width: 90%; box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1);
+            position: relative;
+        }
+        .close-btn {
+            position: absolute; top: 15px; right: 20px; font-size: 24px;
+            cursor: pointer; color: #94a3b8;
+        }
+        .close-btn:hover { color: #1e293b; }
+        .modal h2 { margin-top: 0; color: #0284c7; font-size: 18px; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; text-transform: capitalize; }
+        .event-item { padding: 10px; margin-bottom: 10px; border-radius: 4px; border-left: 4px solid; background: #f8fafc; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <div class="header-left">
+            <img src="logo.png" alt="Jose Etxegarai Eskola Logoa" class="logo-eskola">
+            <div class="header-title">
+                <h1>Hiruhileko Plangintza - Eskola Egutegia</h1>
+                <p>Jose Etxegarai CEIP HLHI</p>
+            </div>
+        </div>
+        <select id="anoEscolarSelect" class="selector-ano" onchange="cambiarCursoEscolar()">
+            <option value="2025">25-26 Ikasturtea</option>
+            <option value="2026" selected>26-27 Ikasturtea</option>
+            <option value="2027">27-28 Ikasturtea</option>
+            <option value="2028">28-29 Ikasturtea</option>
+        </select>
+    </header>
+    
+    <div id="calendar"></div>
+</div>
+
+<div id="dateModal" class="modal">
+    <div class="modal-content">
+        <span class="close-btn" onclick="closeModal()">&times;</span>
+        <h2 id="modalDateTitle">Eguneko Xehetasunak</h2>
+        <div id="modalEventsList"></div>
+    </div>
+</div>
+
+<script>
+    const SHEET_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQKPsOYUFQEBdG7gnSdbMBX-KcxO57F8QH-8Q5rKxaWcb_0Ssmu16weFcInZzBn4DZHb62epneSDbDi/pub?output=csv';
+    
+    let calendar;
+    let eventosCargados = [];
+
+    const MESES_LIMPIOS_EU = ['Urtarrila', 'Otsaila', 'Martxoa', 'Apirila', 'Maiatza', 'Ekaina', 'Uztaila', 'Abuztua', 'Iraila', 'Urria', 'Azaroa', 'Abendua'];
+
+    document.addEventListener('DOMContentLoaded', function() {
+        const hoy = new Date();
+        const mesActual = hoy.getMonth(); 
+        const anoActual = hoy.getFullYear();
+        
+        const anoCursoInicio = (mesActual >= 8) ? anoActual : anoActual - 1;
+        
+        const selector = document.getElementById('anoEscolarSelect');
+        if (Array.from(selector.options).some(opt => opt.value == anoCursoInicio)) {
+            selector.value = anoCursoInicio;
+        }
+
+        cargarDatosDesdeExcel();
+    });
+
+    function calcularFechaInicialVista(anoInicio) {
+        const hoy = new Date();
+        const mesActual = hoy.getMonth();
+        const anoFin = parseInt(anoInicio) + 1;
+
+        const inicioCurso = new Date(`${anoInicio}-09-01`);
+        const finCurso = new Date(`${anoFin}-08-31`);
+
+        if (hoy >= inicioCurso && hoy <= finCurso) {
+            if (mesActual >= 8 && mesActual <= 10) { 
+                return `${anoInicio}-09-01`;
+            } else if (mesActual == 11 || mesActual <= 1) { 
+                return `${anoInicio}-12-01`;
+            } else if (mesActual >= 2 && mesActual <= 4) { 
+                return `${anoFin}-03-01`;
+            } else { 
+                return `${anoFin}-06-01`;
+            }
+        }
+        return `${anoInicio}-09-01`;
+    }
+
+    function inicializarCalendario(anoInicio) {
+        const calendarEl = document.getElementById('calendar');
+        const anoFin = parseInt(anoInicio) + 1;
+        
+        if (calendar) {
+            calendar.destroy();
+        }
+
+        const fechaArranque = calcularFechaInicialVista(anoInicio);
+
+        const euskeraLocale = {
+            code: 'eu',
+            week: { dow: 1, doy: 1 },
+            buttonText: { prev: 'Aurrekoa', next: 'Hurrengoa' },
+            monthNames: MESES_LIMPIOS_EU,
+            monthNamesShort: ['Urt', 'Ots', 'Mar', 'Api', 'Mai', 'Eki', 'Uzt', 'Abu', 'Ira', 'Urr', 'Aza', 'Abe'],
+            dayNames: ['Igandea', 'Astelehena', 'Asteartea', 'Asteazkena', 'Osteguna', 'Ostirala', 'Larunbata'],
+            dayNamesShort: ['Ig', 'Al', 'Ar', 'Az', 'Og', 'Ol', 'Lr'],
+            dayNamesMin: ['Ig', 'Al', 'Ar', 'Az', 'Og', 'Ol', 'Lr']
+        };
+
+        calendar = new FullCalendar.Calendar(calendarEl, {
+            initialView: 'multiMonthThreeMonths',
+            views: {
+                multiMonthThreeMonths: {
+                    type: 'multiMonth',
+                    duration: { months: 3 },
+                    titleFormat: { month: 'numeric' } 
+                }
+            },
+            validRange: {
+                start: `${anoInicio}-09-01`,
+                end: `${anoFin}-09-01` 
+            },
+            initialDate: fechaArranque,
+            firstDay: 1,
+            headerToolbar: {
+                left: 'prev,next', 
+                center: '',
+                right: ''
+            },
+            locales: [ euskeraLocale ],
+            locale: 'eu',
+            events: eventosCargados,
+            dateClick: function(info) {
+                showDayDetails(info.dateStr, calendar.getEvents());
+            },
+            eventClick: function(info) {
+                showDayDetails(info.event.startStr, calendar.getEvents());
+            }
+        });
+
+        calendar.render();
+        corregirTitulosNativos();
+
+        calendar.on('datesSet', function() {
+            setTimeout(corregirTitulosNativos, 0);
+        });
+    }
+
+    function corregirTitulosNativos() {
+        document.querySelectorAll('.fc-multimonth-title').forEach(el => {
+            const texto = el.innerText.trim();
+            if (texto.includes('(e)ko') || texto.includes('202') || !isNaN(parseInt(texto))) {
+                const partes = texto.split(' ');
+                const ultimaPalabra = partes[partes.length - 1];
+                
+                const numeroMes = parseInt(ultimaPalabra);
+                if (!isNaN(numeroMes) && numeroMes >= 1 && numeroMes <= 12) {
+                    el.innerText = MESES_LIMPIOS_EU[numeroMes - 1];
+                } else if (ultimaPalabra) {
+                    el.innerText = ultimaPalabra;
+                }
+            }
+        });
+    }
+
+    function cambiarCursoEscolar() {
+        const anoSeleccionado = document.getElementById('anoEscolarSelect').value;
+        inicializarCalendario(anoSeleccionado);
+    }
+
+    function cargarDatosDesdeExcel() {
+        Papa.parse(SHEET_CSV_URL, {
+            download: true,
+            header: true,
+            skipEmptyLines: true,
+            complete: function(results) {
+                eventosCargados = results.data.map(row => {
+                    const fechaLimpia = row.Fecha ? row.Fecha.trim() : '';
+                    return {
+                        title: `[${row.Curso}] ${row.Evento}`,
+                        start: fechaLimpia,
+                        backgroundColor: row.Color ? row.Color.trim() : '#0284c7',
+                        borderColor: row.Color ? row.Color.trim() : '#0284c7',
+                        extendedProps: {
+                            curso: row.Curso,
+                            eventoPure: row.Evento,
+                            detalles: row.Detalles || 'Ez dago xehetasun gehigarririk.'
+                        }
+                    };
+                });
+                
+                const anoInicial = document.getElementById('anoEscolarSelect').value;
+                inicializarCalendario(anoInicial);
+            },
+            error: function(err) {
+                console.error("Errorea CSV kargatzean: ", err);
+                const anoInicial = document.getElementById('anoEscolarSelect').value;
+                inicializarCalendario(anoInicial);
+            }
+        });
+    }
+
+    function showDayDetails(dateStr, allEvents) {
+        const modal = document.getElementById('dateModal');
+        const title = document.getElementById('modalDateTitle');
+        const list = document.getElementById('modalEventsList');
+        
+        const partesFecha = dateStr.split('-');
+        const objetoFecha = new Date(partesFecha[0], partesFecha[1] - 1, partesFecha[2]);
+        
+        const egunak = ['igandea', 'astelehena', 'asteartea', 'asteazkena', 'osteguna', 'ostirala', 'larunbata'];
+        const mesesEuskeraEstandar = ['urtarrilak', 'otsailak', 'martxoak', 'apirilak', 'maiatzak', 'ekainak', 'uztailak', 'abuztuak', 'irailak', 'urriak', 'azaroak', 'abenduak'];
+
+        const egunaIzena = egunak[objetoFecha.getDay()];
+        const egunaZenbakia = objetoFecha.getDate();
+        const hilabeteaIzena = mesesEuskeraEstandar[objetoFecha.getMonth()];
+        const urtea = objetoFecha.getFullYear();
+
+        const formattedDate = `${egunaIzena}, ${urtea}(e)ko ${hilabeteaIzena} ${egunaZenbakia}`;
+        
+        title.innerText = formattedDate;
+        list.innerHTML = '';
+
+        const dayEvents = allEvents.filter(e => e.startStr === dateStr);
+
+        if (dayEvents.length === 0) {
+            list.innerHTML = '<p style="color: #64748b;">Ez dago ekitaldirik antolatuta egun honetarako.</p>';
+        } else {
+            dayEvents.forEach(e => {
+                const item = document.createElement('div');
+                item.className = 'event-item';
+                item.style.borderColor = e.backgroundColor;
+                item.innerHTML = `
+                    <strong style="color: ${e.backgroundColor}; font-size: 11pt;">${e.extendedProps.curso}</strong><br>
+                    <span style="font-weight: 600; font-size: 10pt;">${e.extendedProps.eventoPure}</span><br>
+                    <p style="margin: 5px 0 0 0; font-size: 9.5pt; color: #475569;">${e.extendedProps.detalles}</p>
+                `;
+                list.appendChild(item);
+            });
+        }
+        modal.style.display = 'block';
+    }
+
+    function closeModal() {
+        document.getElementById('dateModal').style.display = 'none';
+    }
+</script>
+</body>
+</html>
